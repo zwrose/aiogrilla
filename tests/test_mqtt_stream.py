@@ -4,6 +4,7 @@ using an owned connection-factory seam so no live awscrt connection is required.
 
 import asyncio
 import datetime as dt
+import gc
 import json
 import time
 from concurrent.futures import Future
@@ -256,6 +257,30 @@ async def test_publish_unacknowledged_raises_connection_error():
         await stream._async_publish("t", {})
 
 
+@pytest.mark.parametrize("error", [None, RuntimeError("late nack")])
+async def test_publish_timeout_tolerates_late_acknowledgement(monkeypatch, error):
+    monkeypatch.setattr(const, "PUBLISH_TIMEOUT_SECONDS", 0.01)
+    loop_errors: list[dict] = []
+    asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: loop_errors.append(ctx))
+    stream, factory, conn = _make_stream()
+    await stream.async_connect(CREDS)
+    pending: Future = Future()
+    conn.publish_future_factory = [pending].pop
+    with pytest.raises(GrillaConnectionError):
+        await stream._async_publish("t", {})
+
+    # awscrt completes its future from its own callback, which raises if it was cancelled.
+    assert not pending.cancelled()
+    if error is None:
+        pending.set_result({"packet_id": 1})
+    else:
+        pending.set_exception(error)
+    await asyncio.sleep(0.01)
+    del pending
+    gc.collect()  # an unretrieved exception is reported when its future is collected
+    assert loop_errors == []
+
+
 async def test_no_heartbeat_by_default():
     stream, factory, conn = _make_stream()
     stream.add_grill("sx1", on_state=lambda s: None, on_availability=lambda a: None)
@@ -317,4 +342,15 @@ async def test_heartbeat_publish_failure_is_swallowed():
     await stream.async_connect(CREDS)
     await asyncio.sleep(0.03)
     assert len(conn.published) >= 2  # kept trying; the loop did not die
+    await stream.async_disconnect()
+
+
+async def test_heartbeat_continues_after_unacknowledged_publish(monkeypatch):
+    monkeypatch.setattr(const, "PUBLISH_TIMEOUT_SECONDS", 0.01)
+    stream, factory, conn = _make_stream(heartbeat_interval=0.01)
+    stream.add_grill("sx1", on_state=lambda s: None, on_availability=lambda a: None)
+    conn.publish_future_factory = Future  # never resolves
+    await stream.async_connect(CREDS)
+    await asyncio.sleep(0.2)
+    assert len(conn.published) >= 2  # timed out, then sent the next beat
     await stream.async_disconnect()

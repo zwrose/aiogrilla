@@ -201,7 +201,7 @@ class IotStream:
 
     async def _async_publish(self, topic: str, payload: dict[str, Any]) -> None:
         """Publish a JSON payload (QoS 1). Raises GrillaConnectionError when offline or
-        when the broker does not acknowledge the publish."""
+        when the broker does not acknowledge the publish in time."""
         if self._conn is None or not self._online:
             raise GrillaConnectionError(f"cannot publish to {topic}: not connected")
         future, _ = self._conn.publish(
@@ -209,8 +209,13 @@ class IotStream:
             payload=json.dumps(payload, separators=(",", ":")),
             qos=mqtt.QoS.AT_LEAST_ONCE,
         )
+        ack = asyncio.wrap_future(future)
+        # Retrieve a late failure's exception so asyncio doesn't log it as never retrieved.
+        ack.add_done_callback(lambda f: f.cancelled() or f.exception())
         try:
-            await asyncio.wrap_future(future)
+            # Shielded: cancelling awscrt's future would make its callback raise
+            # InvalidStateError when the acknowledgement arrives late.
+            await asyncio.wait_for(asyncio.shield(ack), timeout=const.PUBLISH_TIMEOUT_SECONDS)
         except Exception as err:
             raise GrillaConnectionError(f"publish to {topic} failed") from err
 
