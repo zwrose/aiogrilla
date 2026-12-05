@@ -8,6 +8,18 @@ From the first release onward, this file is maintained automatically by
 [Conventional Commits](https://www.conventionalcommits.org/) — please do not edit
 released sections by hand.
 
+## [0.3.0](https://github.com/zwrose/aiogrilla/compare/v0.2.4...v0.3.0) (2026-12-05)
+
+
+### Features
+
+* publish an optional client heartbeat while connected ([#37](https://github.com/zwrose/aiogrilla/issues/37)) ([b2c611c](https://github.com/zwrose/aiogrilla/commit/b2c611c59585daf388d2ab476ab575194bf0090d))
+
+
+### Dependencies
+
+* Bump actions/checkout from 6.0.3 to 7.0.1 ([#20](https://github.com/zwrose/aiogrilla/issues/20)) ([8b6b71a](https://github.com/zwrose/aiogrilla/commit/8b6b71aec897e134212468e1eff31a2b83654e6e))
+
 ## [0.2.4](https://github.com/zwrose/aiogrilla/compare/v0.2.3...v0.2.4) (2026-09-02)
 
 
