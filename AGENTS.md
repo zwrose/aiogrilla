@@ -15,7 +15,7 @@ src/aiogrilla/
     discovery.py   — HTTP call to list grills for the authenticated account
     mqtt.py        — AWS IoT / MQTT streaming (IotStream)
     client.py      — GrillaClient: public orchestration layer
-    exceptions.py  — GrillaError, GrillaAuthError, GrillaConnectionError
+    exceptions.py  — GrillaError, GrillaAuthError, GrillaConnectionError, GrillaDependencyError
 
 tests/
     fixtures/      — JSON payload samples used by unit tests
