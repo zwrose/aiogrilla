@@ -8,6 +8,13 @@ From the first release onward, this file is maintained automatically by
 [Conventional Commits](https://www.conventionalcommits.org/) — please do not edit
 released sections by hand.
 
+## [0.3.1](https://github.com/zwrose/aiogrilla/compare/v0.3.0...v0.3.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* import awscrt only when connecting ([#43](https://github.com/zwrose/aiogrilla/issues/43)) ([f518970](https://github.com/zwrose/aiogrilla/commit/f51897055785e8c97df78a93717578f768cd5306))
+
 ## [0.3.0](https://github.com/zwrose/aiogrilla/compare/v0.2.4...v0.3.0) (2026-12-05)
 
 
