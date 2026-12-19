@@ -7,20 +7,41 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
-
-from awscrt import auth, mqtt  # type: ignore[import-untyped]
-from awsiot import mqtt_connection_builder  # type: ignore[import-untyped]
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from . import const
 from .auth import Credentials
-from .exceptions import GrillaConnectionError
+from .exceptions import GrillaConnectionError, GrillaDependencyError
 from .models import GrillState, parse_grill_state
+
+if TYPE_CHECKING:
+    from awscrt import mqtt  # type: ignore[import-untyped]
 
 _LOGGER = logging.getLogger(__name__)
 StateCb = Callable[[GrillState], None]
 AvailCb = Callable[[bool], None]
 ConnectionFactory = Callable[..., "mqtt.Connection"]
+
+
+def _import_crt() -> tuple[ModuleType, ModuleType, ModuleType]:
+    """Import awscrt.auth, awscrt.mqtt and awsiot.mqtt_connection_builder on first use.
+
+    These are not imported when aiogrilla itself is. A host such as Home Assistant can
+    upgrade awscrt on disk while another component still holds the old version in memory;
+    importing awscrt.mqtt then fails until the process restarts. Importing late keeps
+    `import aiogrilla` working, so the failure reaches the caller as GrillaDependencyError
+    instead of breaking the caller's own import.
+    """
+    try:
+        from awscrt import auth, mqtt  # type: ignore[import-untyped]
+        from awsiot import mqtt_connection_builder  # type: ignore[import-untyped]
+    except ImportError as err:
+        raise GrillaDependencyError(
+            f"could not import the AWS IoT libraries ({err}); this usually means awscrt "
+            "was upgraded while this process was running, and restarting it fixes this"
+        ) from err
+    return auth, mqtt, mqtt_connection_builder
 
 
 def _default_connection_factory(
@@ -32,6 +53,7 @@ def _default_connection_factory(
 ) -> mqtt.Connection:
     """Build the real awscrt MQTT-over-WSS connection. Owned seam so IotStream's
     connect/subscribe/availability logic can be tested without a live awscrt connection."""
+    auth, _, mqtt_connection_builder = _import_crt()
     provider = auth.AwsCredentialsProvider.new_static(
         access_key_id=creds.access_key,
         secret_access_key=creds.secret_key,
@@ -204,10 +226,11 @@ class IotStream:
         when the broker does not acknowledge the publish in time."""
         if self._conn is None or not self._online:
             raise GrillaConnectionError(f"cannot publish to {topic}: not connected")
+        _, crt_mqtt, _ = _import_crt()
         future, _ = self._conn.publish(
             topic=topic,
             payload=json.dumps(payload, separators=(",", ":")),
-            qos=mqtt.QoS.AT_LEAST_ONCE,
+            qos=crt_mqtt.QoS.AT_LEAST_ONCE,
         )
         ack = asyncio.wrap_future(future)
         # Retrieve a late failure's exception so asyncio doesn't log it as never retrieved.
@@ -236,11 +259,12 @@ class IotStream:
 
     async def _subscribe_all(self) -> None:
         assert self._conn is not None
+        _, crt_mqtt, _ = _import_crt()
         for grill_id, disp in self._dispatchers.items():
             topic = const.TOPIC_GRILL_STATE.format(device_id=grill_id)
             sub_future, _ = self._conn.subscribe(
                 topic=topic,
-                qos=mqtt.QoS.AT_LEAST_ONCE,
+                qos=crt_mqtt.QoS.AT_LEAST_ONCE,
                 callback=lambda topic, payload, d=disp, **kw: d.handle_message_threadsafe(payload),
             )
             await asyncio.wrap_future(sub_future)
